@@ -32,6 +32,9 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+# ...exceto o modelo, que só tem placeholders e documenta as variáveis
+# necessárias para rodar o projeto e configurar o deploy.
+!.env.example
 
 # vercel
 .vercel
