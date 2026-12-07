@@ -172,3 +172,69 @@ export function pesoCustoOportunidade(valorRS: number): VicWeight {
   if (valorRS <= 10_000) return 3; // Médio custo
   return 1; // Alto custo
 }
+
+// ---------------------------------------------------------------------------
+// Registro dos critérios — base dos parâmetros por cliente.
+//
+// Os parâmetros de avaliação são FIXOS para o usuário. Só o Administrador do
+// Sistema pode alterá-los, e a alteração vale apenas para o cliente
+// (organização) que a solicitou; os demais seguem o padrão abaixo.
+// ---------------------------------------------------------------------------
+
+export type CriterioKey =
+  | "GRAVIDADE"
+  | "URGENCIA"
+  | "TENDENCIA"
+  | "CUSTO_DO_RISCO"
+  | "LUCRO_CESSANTE"
+  | "INVESTIMENTO_NA_ACAO"
+  | "VIABILIDADE"
+  | "IMPACTO"
+  | "CUSTO";
+
+export interface CriterioDef {
+  key: CriterioKey;
+  label: string;
+  grupo: "Matriz GUT" | "Impacto Financeiro (VIF)" | "Matriz VIC (Oportunidades)";
+  rows: CriterionRow<number>[];
+}
+
+export const CRITERIOS: CriterioDef[] = [
+  { key: "GRAVIDADE", label: "Gravidade (G)", grupo: "Matriz GUT", rows: GRAVIDADE },
+  { key: "URGENCIA", label: "Urgência (U)", grupo: "Matriz GUT", rows: URGENCIA },
+  { key: "TENDENCIA", label: "Tendência (T)", grupo: "Matriz GUT", rows: TENDENCIA },
+  { key: "CUSTO_DO_RISCO", label: "Custo do Risco (CR)", grupo: "Impacto Financeiro (VIF)", rows: CUSTO_DO_RISCO },
+  { key: "LUCRO_CESSANTE", label: "Lucro Cessante (LC)", grupo: "Impacto Financeiro (VIF)", rows: LUCRO_CESSANTE },
+  { key: "INVESTIMENTO_NA_ACAO", label: "Investimento na Ação (IA)", grupo: "Impacto Financeiro (VIF)", rows: INVESTIMENTO_NA_ACAO },
+  { key: "VIABILIDADE", label: "Viabilidade (V)", grupo: "Matriz VIC (Oportunidades)", rows: VIABILIDADE },
+  { key: "IMPACTO", label: "Impacto (I)", grupo: "Matriz VIC (Oportunidades)", rows: IMPACTO },
+  { key: "CUSTO", label: "Custo (C)", grupo: "Matriz VIC (Oportunidades)", rows: CUSTO },
+];
+
+export type CriteriaSet = Record<CriterioKey, CriterionRow<number>[]>;
+
+/** Parâmetros efetivos de um cliente: padrão + alterações do administrador. */
+export interface CriteriaOverrideRow {
+  criterio: string;
+  peso: number;
+  parametro: string;
+  descricao: string;
+}
+
+export function resolveCriteria(overrides: CriteriaOverrideRow[]): {
+  criteria: CriteriaSet;
+  /** Critérios que diferem do padrão para este cliente. */
+  customized: Set<CriterioKey>;
+} {
+  const customized = new Set<CriterioKey>();
+  const criteria = {} as CriteriaSet;
+  for (const def of CRITERIOS) {
+    criteria[def.key] = def.rows.map((row) => {
+      const o = overrides.find((x) => x.criterio === def.key && x.peso === row.peso);
+      if (!o) return row;
+      customized.add(def.key);
+      return { peso: row.peso, parametro: o.parametro, descricao: o.descricao };
+    });
+  }
+  return { criteria, customized };
+}

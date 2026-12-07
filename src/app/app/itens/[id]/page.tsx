@@ -16,11 +16,14 @@ import {
 } from "@/domain/scoring";
 import {
   EFICACIA_LABELS,
+  FREQUENCIA_LABELS,
   ORIGEM_LABELS,
   RISK_TREATMENT_LABELS,
+  itemCode,
 } from "@/domain/types";
+import { loadCadastros, responsaveisTodos } from "@/lib/cadastros";
 import { formatDate } from "@/lib/utils";
-import type { ActionStatus } from "@/lib/types/database";
+import type { ActionStatus, MonitoramentoFrequencia } from "@/lib/types/database";
 import { Pencil, Trash2, Plus } from "lucide-react";
 
 const STATUS_LABEL: Record<ActionStatus, string> = {
@@ -88,6 +91,8 @@ function AvaliacaoCard({
   );
 }
 
+const freq = (f: MonitoramentoFrequencia | null) => (f ? FREQUENCIA_LABELS[f] : null);
+
 function Field({ label, value }: { label: string; value?: string | null }) {
   if (!value) return null;
   return (
@@ -100,24 +105,28 @@ function Field({ label, value }: { label: string; value?: string | null }) {
 
 export default async function ItemDetail(props: PageProps<"/app/itens/[id]">) {
   const { id } = await props.params;
-  await getWorkspace();
+  const { org } = await getWorkspace();
   const supabase = await createClient();
 
   const { data: item } = await supabase
     .from("risk_items")
     .select("*")
     .eq("id", id)
+    .eq("org_id", org.id)
     .maybeSingle();
   if (!item) notFound();
 
-  const [{ data: process }, { data: actions }] = await Promise.all([
-    supabase.from("processes").select("id, nome").eq("id", item.process_id).maybeSingle(),
+  const [cad, { data: actions }] = await Promise.all([
+    loadCadastros(org.id),
     supabase
       .from("actions")
       .select("*")
       .eq("item_id", id)
       .order("prazo", { ascending: true, nullsFirst: false }),
   ]);
+  const process = cad.processos.find((p) => p.id === item.process_id);
+  const area = cad.areas.find((a) => a.id === (item.area_id ?? process?.area_id));
+  const responsaveis = responsaveisTodos(cad);
 
   const isRisk = item.kind === "RISCO";
   const delta =
@@ -139,6 +148,7 @@ export default async function ItemDetail(props: PageProps<"/app/itens/[id]">) {
             ← {process?.nome ?? "Processo"}
           </Link>
           <div className="flex items-center gap-2">
+            <Badge className="bg-muted font-mono text-foreground">{itemCode(item.kind, item.seq)}</Badge>
             <Badge
               className={
                 isRisk ? "bg-[#fef3c7] text-[#92400e]" : "bg-[#dcfce7] text-[#166534]"
@@ -156,10 +166,14 @@ export default async function ItemDetail(props: PageProps<"/app/itens/[id]">) {
             )}
           </div>
           <h1 className="mt-1 text-2xl font-bold tracking-tight">{item.descricao}</h1>
+          <p className="text-xs text-muted-foreground">
+            Última revisão/atualização: {item.revisado_por ?? "—"} em{" "}
+            {formatDate(item.revisado_em ?? item.updated_at)}
+          </p>
         </div>
         <div className="flex gap-2">
           <Link href={`/app/itens/${id}/editar`}>
-            <Button variant="outline" size="sm">
+            <Button variant="outline" size="sm" title="Editar para revisar o item">
               <Pencil className="h-4 w-4" /> Editar
             </Button>
           </Link>
@@ -167,10 +181,23 @@ export default async function ItemDetail(props: PageProps<"/app/itens/[id]">) {
       </div>
 
       <Card>
+        <CardContent className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-4">
+          <Field label="Área" value={area?.nome ?? "—"} />
+          <Field label="Gestor de Área" value={area?.gestor ?? "—"} />
+          <Field label="Processo" value={process?.nome ?? "—"} />
+          <Field label="Responsável pelo Processo" value={process?.responsavel ?? "—"} />
+        </CardContent>
+      </Card>
+
+      <Card>
         <CardHeader>
           <CardTitle className="text-base">Identificação e Contexto</CardTitle>
         </CardHeader>
         <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Field
+            label={item.kind === "RISCO" ? "Descrição do Risco" : "Descrição da Oportunidade"}
+            value={item.descricao_detalhe}
+          />
           <Field label="Efeito" value={item.efeito} />
           <Field
             label="Origem"
@@ -213,6 +240,8 @@ export default async function ItemDetail(props: PageProps<"/app/itens/[id]">) {
               <div />
               <Field label="Ações de prevenção" value={item.acoes_prevencao} />
               <Field label="Ações de mitigação" value={item.acoes_mitigacao} />
+              <Field label="Método/Ferramenta de Monitoramento" value={item.monitoramento_metodo} />
+              <Field label="Frequência de Monitoramento" value={freq(item.monitoramento_frequencia)} />
             </CardContent>
           </Card>
 
@@ -259,6 +288,10 @@ export default async function ItemDetail(props: PageProps<"/app/itens/[id]">) {
                     </p>
                   )}
                   <Field label="Ações Adicionais" value={item.acoes_adicionais} />
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <Field label="Método/Ferramenta de Monitoramento" value={item.monitoramento_metodo2} />
+                    <Field label="Frequência de Monitoramento" value={freq(item.monitoramento_frequencia2)} />
+                  </div>
                 </CardContent>
               </Card>
             </>
@@ -280,6 +313,10 @@ export default async function ItemDetail(props: PageProps<"/app/itens/[id]">) {
               <ScorePill label="VxIxC" value={item.vic} title="Significativa quando ≥ 81" />
             </div>
             <Field label="Ações para Captar a Oportunidade" value={item.acoes_captacao} />
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field label="Método/Ferramenta de Monitoramento" value={item.monitoramento_metodo} />
+              <Field label="Frequência de Monitoramento" value={freq(item.monitoramento_frequencia)} />
+            </div>
           </CardContent>
         </Card>
       )}
@@ -337,9 +374,16 @@ export default async function ItemDetail(props: PageProps<"/app/itens/[id]">) {
             className="grid grid-cols-1 gap-3 rounded-md border border-dashed border-border p-4 sm:grid-cols-4"
           >
             <input type="hidden" name="item_id" value={id} />
-            <Input name="descricao" placeholder="Descrição da ação" required className="sm:col-span-2" />
-            <Input name="responsavel" placeholder="Responsável" />
-            <Input name="prazo" type="date" />
+            <Input name="descricao" placeholder="Descrição da ação" required className="sm:col-span-2" aria-label="Descrição da ação" />
+            <Input name="responsavel" placeholder="Responsável" list="responsaveis" aria-label="Responsável" />
+            <datalist id="responsaveis">
+              {responsaveis.map((r) => (
+                <option key={r.key} value={r.nome}>
+                  {r.cargo ?? ""}
+                </option>
+              ))}
+            </datalist>
+            <Input name="prazo" type="date" aria-label="Prazo" />
             <div className="sm:col-span-4">
               <Button type="submit" variant="secondary" size="sm">
                 <Plus className="h-4 w-4" /> Adicionar ação

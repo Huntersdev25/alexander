@@ -2,7 +2,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getWorkspace } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { addRevision, deleteProcess } from "../actions";
+import { addRevision } from "../actions";
+import { deleteCadastro } from "../../cadastro/actions";
+import { itemCode } from "@/domain/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -21,24 +23,29 @@ import { FileDown, Plus, Pencil, Trash2, Table2 } from "lucide-react";
 
 export default async function ProcessDetail(props: PageProps<"/app/processos/[id]">) {
   const { id } = await props.params;
-  await getWorkspace();
+  const { org } = await getWorkspace();
   const supabase = await createClient();
 
   const { data: process } = await supabase
     .from("processes")
     .select("*")
     .eq("id", id)
+    .eq("org_id", org.id)
     .maybeSingle();
 
   if (!process) notFound();
 
+  const { data: area } = process.area_id
+    ? await supabase.from("areas").select("*").eq("id", process.area_id).maybeSingle()
+    : { data: null };
+
   const [{ data: items }, { data: revisions }] = await Promise.all([
     supabase
       .from("risk_items")
-      .select("id, item_num, kind, descricao, total, total2, vic, stage")
+      .select("id, seq, kind, descricao, total, total2, vic, stage")
       .eq("process_id", id)
-      .order("item_num", { ascending: true, nullsFirst: false })
-      .order("created_at", { ascending: true }),
+      .order("kind", { ascending: false })
+      .order("seq", { ascending: true }),
     supabase
       .from("revisions")
       .select("*")
@@ -53,16 +60,16 @@ export default async function ProcessDetail(props: PageProps<"/app/processos/[id
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <Link
-            href="/app/processos"
+            href="/app/cadastro/processos"
             className="text-sm text-muted-foreground hover:underline"
           >
-            ← Processos
+            ← Cadastro de Processo
           </Link>
           <h1 className="text-2xl font-bold tracking-tight">{process.nome}</h1>
           <p className="text-sm text-muted-foreground">
-            {process.registro} · REV {String(process.rev).padStart(2, "0")} ·{" "}
-            {process.responsavel ?? "sem responsável"} · atualizado{" "}
-            {formatDate(process.data_atualizacao)}
+            Área: {area?.nome ?? "—"} · Gestor: {area?.gestor ?? "—"} · Responsável:{" "}
+            {process.responsavel ?? "—"} · REV {String(process.rev).padStart(2, "0")} ·
+            atualizado {formatDate(process.data_atualizacao)}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -71,12 +78,12 @@ export default async function ProcessDetail(props: PageProps<"/app/processos/[id
               <Table2 className="h-4 w-4" /> Ver matriz
             </Button>
           </Link>
-          <Link href={`/app/relatorio/${id}`} target="_blank">
+          <Link href={`/app/relatorios/pdf?processo=${id}`} target="_blank">
             <Button variant="outline" size="sm">
               <FileDown className="h-4 w-4" /> Relatório PDF
             </Button>
           </Link>
-          <Link href={`/app/processos/${id}/editar`}>
+          <Link href={`/app/cadastro/processos/${id}`}>
             <Button variant="outline" size="sm">
               <Pencil className="h-4 w-4" /> Editar
             </Button>
@@ -92,7 +99,7 @@ export default async function ProcessDetail(props: PageProps<"/app/processos/[id
       {/* Itens */}
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Riscos & Oportunidades</CardTitle>
+          <CardTitle className="text-base">Riscos e Oportunidades</CardTitle>
           <CardDescription>
             {items?.length ?? 0} item(ns) na matriz deste processo.
           </CardDescription>
@@ -130,7 +137,9 @@ export default async function ProcessDetail(props: PageProps<"/app/processos/[id
                   {isRisk ? "Risco" : "Oportunidade"}
                 </Badge>
                 <span className="min-w-0 flex-1 truncate text-sm">
-                  {it.item_num ? `${it.item_num}. ` : ""}
+                  <span className="font-mono text-xs text-muted-foreground">
+                    {itemCode(it.kind, it.seq)}
+                  </span>{" "}
                   {it.descricao}
                 </span>
                 {isRisk ? (
@@ -204,7 +213,8 @@ export default async function ProcessDetail(props: PageProps<"/app/processos/[id
         </CardContent>
       </Card>
 
-      <form action={deleteProcess} className="flex justify-end">
+      <form action={deleteCadastro} className="flex justify-end">
+        <input type="hidden" name="slug" value="processos" />
         <input type="hidden" name="id" value={id} />
         <Button variant="ghost" size="sm" type="submit" className="text-destructive">
           <Trash2 className="h-4 w-4" /> Excluir processo

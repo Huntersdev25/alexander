@@ -1,4 +1,4 @@
-// Tipos do banco — espelham supabase/migrations/0001_init.sql.
+// Tipos do banco — espelham supabase/migrations/0001..0003.
 // Mantido à mão (sem geração automática) para o MVP.
 
 export type ItemKind = "RISCO" | "OPORTUNIDADE";
@@ -19,6 +19,8 @@ export type OrgRole =
   | "VERIFICADOR"
   | "APROVADOR"
   | "LEITOR";
+export type MonitoramentoFrequencia = "MENSAL" | "TRIMESTRAL" | "SEMESTRAL" | "ANUAL";
+export type RequisitoTipo = "LEGAL" | "NORMATIVO";
 export type ActionStatus =
   | "PENDENTE"
   | "EM_ANDAMENTO"
@@ -39,15 +41,34 @@ export type Membership = {
   org_id: string;
   user_id: string;
   nome: string | null;
+  email: string | null;
   role: OrgRole;
+  created_at: string;
+}
+
+export type Area = {
+  id: string;
+  org_id: string;
+  nome: string;
+  descricao: string | null;
+  gestor: string | null;
+  cargo: string | null;
+  email: string | null;
+  celular: string | null;
+  data_inicio_gestao: string | null;
   created_at: string;
 }
 
 export type Process = {
   id: string;
   org_id: string;
+  area_id: string | null;
   nome: string;
   responsavel: string | null;
+  cargo: string | null;
+  email: string | null;
+  celular: string | null;
+  data_inicio_gestao: string | null;
   descricao: string | null;
   registro: string | null;
   rev: number;
@@ -55,11 +76,101 @@ export type Process = {
   created_at: string;
 }
 
+export type ParteInteressada = {
+  id: string;
+  org_id: string;
+  nome: string;
+  descricao: string | null;
+  created_at: string;
+}
+
+export type Necessidade = {
+  id: string;
+  org_id: string;
+  parte_id: string;
+  descricao: string;
+  requisitos_vinculados: boolean;
+  created_at: string;
+}
+
+export type Requisito = {
+  id: string;
+  org_id: string;
+  necessidade_id: string;
+  tipo: RequisitoTipo;
+  descricao: string;
+  created_at: string;
+}
+
+export type Fator = {
+  id: string;
+  org_id: string;
+  necessidade_id: string;
+  descricao: string;
+  origem: OrigemTipo;
+  created_at: string;
+}
+
+/** Cadastro de Risco / Cadastro de Oportunidade. */
+export type CatalogoItem = {
+  id: string;
+  org_id: string;
+  kind: ItemKind;
+  nome: string;
+  descricao: string | null;
+  created_at: string;
+}
+
+export type Efeito = {
+  id: string;
+  org_id: string;
+  kind: ItemKind;
+  descricao: string;
+  created_at: string;
+}
+
+export type Responsavel = {
+  id: string;
+  org_id: string;
+  nome: string;
+  cargo: string | null;
+  created_at: string;
+}
+
+export type CriteriaOverride = {
+  id: string;
+  org_id: string;
+  criterio: string;
+  peso: number;
+  parametro: string;
+  descricao: string;
+  updated_at: string;
+}
+
+export type UserPreferences = {
+  id: string;
+  org_id: string;
+  membership_id: string;
+  dashboard_widgets: string[];
+  updated_at: string;
+}
+
 export type RiskItem = {
   id: string;
   org_id: string;
   process_id: string;
+  area_id: string | null;
+  /** Legado (antes da numeração automática). Não é mais editado. */
   item_num: number | null;
+  /** Identificador sequencial por organização e tipo — R0001 / O0001. */
+  seq: number;
+
+  // Vínculos com o módulo Cadastro (as colunas de texto guardam o retrato).
+  parte_id: string | null;
+  necessidade_id: string | null;
+  fator_id: string | null;
+  catalogo_id: string | null;
+  efeito_id: string | null;
 
   // Bloco 1 — Contexto Organizacional
   partes_interessadas: string | null;
@@ -69,7 +180,10 @@ export type RiskItem = {
 
   // Bloco 2 — Identificação dos Riscos e Oportunidades
   kind: ItemKind;
+  /** Nome do risco/oportunidade (cadastro). */
   descricao: string;
+  /** Descrição do risco/oportunidade (cadastro). */
+  descricao_detalhe: string | null;
   efeito: string | null;
 
   // Bloco 3 — Avaliação dos Riscos: GUT + Impacto Financeiro (VIF)
@@ -94,6 +208,9 @@ export type RiskItem = {
   treatment_option: RiskTreatmentOption | null;
   acoes_prevencao: string | null;
   acoes_mitigacao: string | null;
+  /** Monitoramento das ações de tratamento (risco ou oportunidade). */
+  monitoramento_metodo: string | null;
+  monitoramento_frequencia: MonitoramentoFrequencia | null;
 
   // Bloco 5 — Reavaliação dos Riscos
   g2: number | null;
@@ -114,6 +231,8 @@ export type RiskItem = {
 
   // Bloco 6 — Tratamento dos Riscos Residuais
   acoes_adicionais: string | null;
+  monitoramento_metodo2: string | null;
+  monitoramento_frequencia2: MonitoramentoFrequencia | null;
 
   // Bloco 7 — Avaliação das Oportunidades
   v: number | null;
@@ -129,6 +248,9 @@ export type RiskItem = {
   eficacia_observacao: string | null;
 
   stage: ItemStage;
+  /** Rastreabilidade: quem revisou/atualizou por último (usuário atual) e quando. */
+  revisado_por: string | null;
+  revisado_em: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -167,6 +289,14 @@ export type GeneratedItemColumn =
   | "total2"
   | "vic";
 
+/** Tabela simples de cadastro no formato do supabase-js. */
+type SimpleTable<T> = {
+  Row: T;
+  Insert: Omit<T, "id" | "created_at"> & Partial<Pick<T, Extract<keyof T, "id" | "created_at">>>;
+  Update: Partial<T>;
+  Relationships: [];
+};
+
 type Row<T> = T;
 type Insert<T, Optional extends keyof T = never> = Omit<
   T,
@@ -188,21 +318,34 @@ export interface Database {
       };
       memberships: {
         Row: Row<Membership>;
-        Insert: Insert<Membership, "role" | "nome">;
+        Insert: Insert<Membership, "role" | "nome" | "email">;
         Update: Partial<Membership>;
         Relationships: [];
       };
       processes: {
         Row: Row<Process>;
-        Insert: Insert<Process, "rev" | "registro" | "data_atualizacao">;
+        Insert: Insert<
+          Process,
+          | "rev"
+          | "registro"
+          | "data_atualizacao"
+          | "area_id"
+          | "cargo"
+          | "email"
+          | "celular"
+          | "data_inicio_gestao"
+        >;
         Update: Partial<Process>;
         Relationships: [];
       };
       risk_items: {
         Row: Row<RiskItem>;
-        Insert: Omit<RiskItem, "id" | "created_at" | "updated_at" | GeneratedItemColumn> &
-          Partial<Pick<RiskItem, "id">>;
-        Update: Partial<Omit<RiskItem, GeneratedItemColumn>>;
+        Insert: Omit<
+          RiskItem,
+          "id" | "created_at" | "updated_at" | "seq" | GeneratedItemColumn
+        > &
+          Partial<Pick<RiskItem, "id" | "seq">>;
+        Update: Partial<Omit<RiskItem, "seq" | GeneratedItemColumn>>;
         Relationships: [];
       };
       actions: {
@@ -217,6 +360,26 @@ export interface Database {
         Update: Partial<Revision>;
         Relationships: [];
       };
+      areas: SimpleTable<Area>;
+      partes_interessadas: SimpleTable<ParteInteressada>;
+      necessidades: SimpleTable<Necessidade>;
+      requisitos: SimpleTable<Requisito>;
+      fatores: SimpleTable<Fator>;
+      catalogo: SimpleTable<CatalogoItem>;
+      efeitos: SimpleTable<Efeito>;
+      responsaveis: SimpleTable<Responsavel>;
+      criteria_overrides: {
+        Row: CriteriaOverride;
+        Insert: Omit<CriteriaOverride, "id" | "updated_at">;
+        Update: Partial<CriteriaOverride>;
+        Relationships: [];
+      };
+      user_preferences: {
+        Row: UserPreferences;
+        Insert: Omit<UserPreferences, "id" | "updated_at">;
+        Update: Partial<UserPreferences>;
+        Relationships: [];
+      };
     };
     Views: { [_ in never]: never };
     Functions: { [_ in never]: never };
@@ -229,6 +392,8 @@ export interface Database {
       action_status: ActionStatus;
       origem_tipo: OrigemTipo;
       eficacia_avaliacao: EficaciaAvaliacao;
+      monitoramento_frequencia: MonitoramentoFrequencia;
+      requisito_tipo: RequisitoTipo;
     };
   };
 }

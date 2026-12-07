@@ -9,6 +9,7 @@ import {
   priorityLevel,
 } from "@/domain/scoring";
 import { formatDate } from "@/lib/utils";
+import { FREQUENCIA_LABELS, itemCode } from "@/domain/types";
 import type { RiskItem } from "@/lib/types/database";
 import { FileDown, Plus } from "lucide-react";
 
@@ -28,15 +29,21 @@ export default async function MatrizPage(
     .from("processes")
     .select("*")
     .eq("id", id)
+    .eq("org_id", org.id)
     .maybeSingle();
   if (!process) notFound();
 
-  const { data } = await supabase
-    .from("risk_items")
-    .select("*")
-    .eq("process_id", id)
-    .order("item_num", { ascending: true, nullsFirst: false })
-    .order("created_at", { ascending: true });
+  const [{ data }, { data: area }] = await Promise.all([
+    supabase
+      .from("risk_items")
+      .select("*")
+      .eq("process_id", id)
+      .order("kind", { ascending: false })
+      .order("seq", { ascending: true }),
+    process.area_id
+      ? supabase.from("areas").select("*").eq("id", process.area_id).maybeSingle()
+      : Promise.resolve({ data: null }),
+  ]);
 
   const itens = (data ?? []) as RiskItem[];
 
@@ -55,13 +62,14 @@ export default async function MatrizPage(
           </h1>
           <p className="text-sm text-muted-foreground">
             {org.nome} · {process.registro ?? "FRXXXX"} · REV{" "}
-            {String(process.rev).padStart(2, "0")} · Processo: {process.nome} ·
-            Responsável: {process.responsavel ?? "—"} · Atualização:{" "}
+            {String(process.rev).padStart(2, "0")} · Área: {area?.nome ?? "—"} · Gestor
+            da Área: {area?.gestor ?? "—"} · Processo: {process.nome} · Responsável pelo
+            Processo: {process.responsavel ?? "—"} · Atualização:{" "}
             {formatDate(process.data_atualizacao)}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Link href={`/app/relatorio/${id}`} target="_blank">
+          <Link href={`/app/relatorios/pdf?processo=${id}`} target="_blank">
             <Button variant="outline" size="sm">
               <FileDown className="h-4 w-4" /> Relatório
             </Button>
@@ -92,15 +100,18 @@ export default async function MatrizPage(
                 <Block span={3}>Identificação dos Riscos e Oportunidades</Block>
                 <Block span={9}>Avaliação dos Riscos</Block>
                 <Block span={3}>Tratamento dos Riscos</Block>
+                <Block span={2}>Monitoramento das Ações</Block>
                 <Block span={9}>Reavaliação dos Riscos</Block>
-                <Block span={1}>Riscos Residuais</Block>
+                <Block span={1}>Tratamento dos Riscos Residuais</Block>
+                <Block span={2}>Monitoramento das Ações</Block>
                 <Block span={5}>Avaliação das Oportunidades</Block>
                 <Block span={1}>Tratamento das Oportunidades</Block>
-                <Block span={1}>Eficácia</Block>
+                <Block span={2}>Monitoramento das Ações</Block>
+                <Block span={1}>Avaliação da Eficácia</Block>
               </tr>
               <tr className="bg-muted/60 text-left">
                 {/* Contexto */}
-                <Th>Item</Th>
+                <Th>Identificador</Th>
                 <Th>Partes Interessadas</Th>
                 <Th>Necessidades / Expectativas</Th>
                 <Th>Fator ou Questão</Th>
@@ -123,6 +134,8 @@ export default async function MatrizPage(
                 <Th>Opção</Th>
                 <Th>Ações de Prevenção</Th>
                 <Th>Ações de Mitigação</Th>
+                <Th>Método/Ferramenta</Th>
+                <Th>Frequência</Th>
                 {/* Reavaliação */}
                 <Th>G</Th>
                 <Th>U</Th>
@@ -135,6 +148,8 @@ export default async function MatrizPage(
                 <Th>Signif.</Th>
                 {/* Residual */}
                 <Th>Ações Adicionais</Th>
+                <Th>Método/Ferramenta</Th>
+                <Th>Frequência</Th>
                 {/* Oportunidades */}
                 <Th>V</Th>
                 <Th>I</Th>
@@ -142,6 +157,8 @@ export default async function MatrizPage(
                 <Th>VxIxC</Th>
                 <Th>Signif.</Th>
                 <Th>Ações para Captar</Th>
+                <Th>Método/Ferramenta</Th>
+                <Th>Frequência</Th>
                 {/* Eficácia */}
                 <Th>Avaliação da Eficácia</Th>
               </tr>
@@ -159,7 +176,7 @@ export default async function MatrizPage(
                         href={`/app/itens/${it.id}`}
                         className="font-semibold text-primary hover:underline"
                       >
-                        {it.item_num ?? "—"}
+                        {itemCode(it.kind, it.seq)}
                       </Link>
                     </Td>
                     <Td wide>{it.partes_interessadas}</Td>
@@ -188,6 +205,8 @@ export default async function MatrizPage(
                     <Td center>{isRisk ? it.treatment_option : null}</Td>
                     <Td wide>{isRisk ? it.acoes_prevencao : null}</Td>
                     <Td wide>{isRisk ? it.acoes_mitigacao : null}</Td>
+                    <Td wide>{isRisk ? it.monitoramento_metodo : null}</Td>
+                    <Td>{isRisk ? freq(it.monitoramento_frequencia) : null}</Td>
 
                     <Td center>{isRisk ? it.g2 : null}</Td>
                     <Td center>{isRisk ? it.u2 : null}</Td>
@@ -204,6 +223,8 @@ export default async function MatrizPage(
                     <SigTd show={isRisk} value={sig2} total={it.total2} />
 
                     <Td wide>{isRisk ? it.acoes_adicionais : null}</Td>
+                    <Td wide>{isRisk ? it.monitoramento_metodo2 : null}</Td>
+                    <Td>{isRisk ? freq(it.monitoramento_frequencia2) : null}</Td>
 
                     <Td center>{!isRisk ? it.v : null}</Td>
                     <Td center>{!isRisk ? it.i : null}</Td>
@@ -213,6 +234,8 @@ export default async function MatrizPage(
                     </Td>
                     <SigTd show={!isRisk} value={sigO} total={it.vic} />
                     <Td wide>{!isRisk ? it.acoes_captacao : null}</Td>
+                    <Td wide>{!isRisk ? it.monitoramento_metodo : null}</Td>
+                    <Td>{!isRisk ? freq(it.monitoramento_frequencia) : null}</Td>
 
                     <Td wide>
                       {it.avaliacao_eficacia === "EFICAZ"
@@ -231,11 +254,13 @@ export default async function MatrizPage(
 
       <p className="text-xs text-muted-foreground">
         Risco significativo quando GxUxT + VIF ≥ 72. Oportunidade significativa quando
-        VxIxC ≥ 81. Clique no número do item para editar.
+        VxIxC ≥ 81. Clique no identificador para abrir o item.
       </p>
     </div>
   );
 }
+
+const freq = (f: RiskItem["monitoramento_frequencia"]) => (f ? FREQUENCIA_LABELS[f] : null);
 
 function Block({ span, children }: { span: number; children: React.ReactNode }) {
   return (

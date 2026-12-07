@@ -89,3 +89,36 @@ export interface VicScore {
 
 /** Nível de prioridade derivado da pontuação total do risco (mapa de calor). */
 export type PriorityLevel = "NAO_SIGNIFICATIVO" | "MODERADO" | "ALTO" | "CRITICO";
+
+/** Frequência de monitoramento das ações — lista fixa (Análise da Ferramenta). */
+export type MonitoramentoFrequencia = "MENSAL" | "TRIMESTRAL" | "SEMESTRAL" | "ANUAL";
+
+export const FREQUENCIA_LABELS: Record<MonitoramentoFrequencia, string> = {
+  MENSAL: "Mensal",
+  TRIMESTRAL: "Trimestral",
+  SEMESTRAL: "Semestral",
+  ANUAL: "Anual",
+};
+
+/** Tipo do requisito vinculado a uma necessidade/expectativa. */
+export type RequisitoTipo = "LEGAL" | "NORMATIVO";
+
+export const REQUISITO_TIPO_LABELS: Record<RequisitoTipo, string> = {
+  LEGAL: "Legal",
+  NORMATIVO: "Normativo",
+};
+
+/**
+ * Identificador de controle do item — sequencial por organização e tipo.
+ * Ex.: R0001 (risco), O0001 (oportunidade).
+ */
+export function itemCode(kind: ItemKind, seq: number | null | undefined): string {
+  if (!seq) return kind === "RISCO" ? "R————" : "O————";
+  return `${kind === "RISCO" ? "R" : "O"}${String(seq).padStart(4, "0")}`;
+}
+
+/** Rótulo do item no relatório. Ex.: "Risco #01", "Oportunidade #01". */
+export function itemLabel(kind: ItemKind, seq: number | null | undefined): string {
+  const n = seq ? String(seq).padStart(2, "0") : "—";
+  return `${kind === "RISCO" ? "Risco" : "Oportunidade"} #${n}`;
+}

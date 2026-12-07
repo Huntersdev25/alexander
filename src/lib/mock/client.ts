@@ -20,13 +20,26 @@ function recompute(table: TableName, row: Row) {
   row.vic = n(row.v) * n(row.i) * n(row.c);
 }
 
+/**
+ * Espelha os gatilhos de risk_items (ver 0003_cadastros_monitoramento.sql):
+ * no INSERT gera o identificador sequencial por organização e tipo; no UPDATE
+ * o tipo e o número ficam travados.
+ */
+function assignSeq(row: Row) {
+  const arr = store.risk_items as unknown as Row[];
+  const max = arr
+    .filter((r) => r.org_id === row.org_id && r.kind === row.kind)
+    .reduce((m, r) => Math.max(m, Number(r.seq) || 0), 0);
+  row.seq = max + 1;
+}
+
 interface Order {
   col: string;
   asc: boolean;
 }
 
 class MockQuery<T = Row> implements PromiseLike<Result<T>> {
-  private filters: { col: string; val: unknown }[] = [];
+  private filters: { col: string; test: (v: unknown) => boolean }[] = [];
   private orders: Order[] = [];
   private mode: "select" | "insert" | "update" | "delete" = "select";
   private payload: Row | null = null;
@@ -56,7 +69,11 @@ class MockQuery<T = Row> implements PromiseLike<Result<T>> {
     return this;
   }
   eq(col: string, val: unknown) {
-    this.filters.push({ col, val });
+    this.filters.push({ col, test: (v) => v === val });
+    return this;
+  }
+  in(col: string, vals: unknown[]) {
+    this.filters.push({ col, test: (v) => vals.includes(v) });
     return this;
   }
   order(col: string, opts?: { ascending?: boolean }) {
@@ -77,7 +94,7 @@ class MockQuery<T = Row> implements PromiseLike<Result<T>> {
 
   private rows() {
     const arr = store[this.table] as unknown as Row[];
-    return arr.filter((r) => this.filters.every((f) => r[f.col] === f.val));
+    return arr.filter((r) => this.filters.every((f) => f.test(r[f.col])));
   }
 
   private attachRel(rows: Row[]) {
@@ -104,6 +121,7 @@ class MockQuery<T = Row> implements PromiseLike<Result<T>> {
           : {}),
         ...this.payload,
       };
+      if (this.table === "risk_items" && row.seq == null) assignSeq(row);
       recompute(this.table, row);
       arr.push(row);
       if (this._single) return { data: row, error: null };
@@ -113,8 +131,10 @@ class MockQuery<T = Row> implements PromiseLike<Result<T>> {
     if (this.mode === "update") {
       const matched = this.rows();
       matched.forEach((r) => {
+        const locked = { kind: r.kind, seq: r.seq };
         Object.assign(r, this.payload);
         if (this.table === "risk_items") {
+          Object.assign(r, locked);
           r.updated_at = new Date().toISOString();
           recompute(this.table, r);
         }
@@ -124,7 +144,7 @@ class MockQuery<T = Row> implements PromiseLike<Result<T>> {
 
     if (this.mode === "delete") {
       const keep = arr.filter(
-        (r) => !this.filters.every((f) => r[f.col] === f.val)
+        (r) => !this.filters.every((f) => f.test(r[f.col]))
       );
       (store[this.table] as unknown as Row[]).length = 0;
       (store[this.table] as unknown as Row[]).push(...keep);
